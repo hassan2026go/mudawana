@@ -10,6 +10,6 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "mudawana-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "7c838b5e-1503-4cdb-9894-e84da0b63e3e"
 
 
