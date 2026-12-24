@@ -13,5 +13,6 @@ const unlock=async(rec,pw)=>aes(await unwrap(pw,rec.pw),['encrypt','decrypt']);
 async function recover(rec,code,newPw){const raw=await unwrap(clean(code),rec.rk);return{record:{...rec,pw:await wrap(newPw,raw)},key:await aes(raw,['encrypt','decrypt'])}}
 async function seal(k,x){const{blob,...m}=x;if(blob)m.mime=blob.type||'';const j=E.encode(JSON.stringify(m)),b=new Uint8Array(blob?await blob.arrayBuffer():0),all=new Uint8Array(4+j.length+b.length);new DataView(all.buffer).setUint32(0,j.length);all.set(j,4);all.set(b,4+j.length);return{id:x.id,e:await enc(k,all)}}
 async function open(k,r){const a=await dec(k,r.e),n=new DataView(a.buffer).getUint32(0),x=JSON.parse(D.decode(a.slice(4,4+n)));if('mime'in x){x.blob=new Blob([a.slice(4+n)],{type:x.mime});delete x.mime}return x}
-return{create,unlock,recover,seal,open};
+const change=async(rec,o,n)=>({...rec,pw:await wrap(n,await unwrap(o,rec.pw))});
+return{change,create,unlock,recover,seal,open};
 })();

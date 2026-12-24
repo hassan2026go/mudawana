@@ -1,5 +1,5 @@
-const CACHE_NAME = 'mudawana-v9';
-const APP_FILES = ['./', './manifest.json', './lock.js', './projects.js', './qr.png', './icon192.png', './icon512.png'];
+const CACHE_NAME = 'mudawana-v10';
+const APP_FILES = ['./', './manifest.json', './lock.js', './extra.js', './projects.js', './qr.png', './icon192.png', './icon512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(
