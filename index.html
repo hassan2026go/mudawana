@@ -59,7 +59,7 @@ if(window.claude?.use)claude.use('downloads').then(d=>dl=d);
 const say=t=>{$('msg').textContent=t};
 const tx=(mode,fn)=>new Promise((ok,no)=>{if(!db)return ok();const t=db.transaction('i',mode),r=fn(t.objectStore('i'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)});
 let mk=null,lockRec=null;
-async function put(x){try{if(db){const rec=await L.seal(mk,x);await tx('readwrite',s=>s.put(rec));}if(!items.includes(x))items.push(x);return true}catch(e){say('تعذر الحفظ، قد تكون المساحة ممتلئة.');return false}}
+async function put(x){if(!db){say('التخزين غير متاح، لم يُحفظ شيء.');return false}try{if(db){const rec=await L.seal(mk,x);await tx('readwrite',s=>s.put(rec));}if(!items.includes(x))items.push(x);return true}catch(e){say('تعذر الحفظ، قد تكون المساحة ممتلئة.');return false}}
 async function del(x){await tx('readwrite',s=>s.delete(x.id));items=items.filter(y=>y!==x)}
 const make=(type,o)=>({id:Date.now()+'-'+Math.random().toString(36).slice(2),type,title:'',body:'',date:iso(new Date()),...o});
 
@@ -89,13 +89,24 @@ async function seal(text,pw){const salt=crypto.getRandomValues(new Uint8Array(16
 async function unseal(buf,pw){const u=new Uint8Array(buf);return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(16,28)},await key(pw,u.slice(0,16)),u.slice(28)))}
 async function dump(){const out=await Promise.all(items.map(async x=>x.blob?{...x,blob:await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(x.blob)})}:x));return JSON.stringify([...out,{type:'prefs',data:P}])}
 async function load(text){
- for(const x of JSON.parse(text)){
-  if(x.type==='prefs'){P=x.data||{};keep();continue}
-  if(!x.id||!tabs[x.type])continue;
-  if(typeof x.blob==='string'){const [h,d]=x.blob.split(',');x.blob=new Blob([un(d)],{type:h.slice(5).split(';')[0]})}
-  items=items.filter(y=>y.id!==x.id);await put(x);
+ if(!db)throw Error('التخزين غير متاح.');
+ const all=JSON.parse(text);if(!Array.isArray(all))throw Error('ملف غير صالح.');
+ const now=new Map(JSON.parse(await dump()).filter(x=>x.id).map(x=>[x.id,JSON.stringify(x)]));
+ const list=[],recs=[];let prefs=null,same=0,replace=0,skipped=0;
+ for(const x of all){
+  if(x&&x.type==='prefs'){prefs=x.data;continue}
+  if(!x||typeof x.id!=='string'||x.id==='lock'||!tabs[x.type]){skipped++;continue}
+  if(now.get(x.id)===JSON.stringify(x)){same++;continue}
+  if(now.has(x.id))replace++;
+  if(typeof x.blob==='string'){const [m,d]=x.blob.split(',');x.blob=new Blob([un(d)],{type:m.slice(5).split(';')[0]})}
+  list.push(x);
  }
- secrets=null;pass='';say('تمت الاستعادة');draw();
+ if(replace&&!confirm('توجد '+replace+' عناصر على هذا الهاتف تختلف عن النسخة، وسيتم استبدالها. متابعة؟'))return say('أُلغيت الاستعادة ولم يتغير شيء.');
+ for(const x of list)recs.push(await L.seal(mk,x));
+ if(recs.length)await tx('readwrite',s=>{let r;for(const c of recs)r=s.put(c);return r});
+ const ids=new Set(list.map(x=>x.id));items=items.filter(y=>!ids.has(y.id)).concat(list);
+ if(prefs){P=prefs;keep()}
+ draw();say('تمت الاستعادة: '+list.length+' عنصر، دون تغيير '+same+'، متجاوز '+skipped+'.');
 }
 async function store(){const u=new Uint8Array(await(await seal(JSON.stringify(secrets),pass)).arrayBuffer());items=items.filter(x=>x.id!=='vault');return put({...make('vault',{date:''}),id:'vault',data:b64(u)})}
 const TEMPLATE='التطبيق: \nالمستودع (GitHub): \nرابط المستودع: \nرابط التطبيق: \nالبريد الإلكتروني: \nكلمة سر الدخول: \nالحساب (مثل Supabase): \n  الاسم: \n  البريد: \n  كلمة السر: \nالمفاتيح: \nملف ZIP المرتبط: \nشرح: ';
@@ -147,7 +158,7 @@ function cloud(F){
  }else{
   row.append(btn('تسجيل الخروج',()=>{token='';accountEmail='';localStorage.removeItem('mudawana_token');localStorage.removeItem('mudawana_email');say('تم تسجيل الخروج.');draw()}));
   row.append(btn('رفع نسخة الخزنة المشفرة',()=>act(async()=>{if(!pass)return say('افتح الخزنة أولاً حتى نستخدم كلمتها في تشفير النسخة.');if(!items.some(x=>x.id!=='vault')&&!secrets?.length)return say('لا توجد بيانات على هذا الهاتف. استعد نسختك أولاً.');const blob=await seal(await dump(),pass);if(blob.size>20*1024*1024)return say('النسخة أكبر من 20MB. احذف بعض الملفات الكبيرة أو صدّرها منفصلة.');await cloudPut(blob);say('تم رفع النسخة المشفرة إلى حسابك السحابي.')}),'main'));
-  row.append(btn('استعادة النسخة السحابية',()=>act(async()=>{if(!pass)return say('افتح الخزنة أولاً وأدخل كلمتها الرئيسية.');const blob=await cloudGet();await load(await unseal(blob,pass));say('تمت استعادة النسخة السحابية.')})));
+  row.append(btn('استعادة النسخة السحابية',()=>act(async()=>{if(!pass)return say('افتح الخزنة أولاً وأدخل كلمتها الرئيسية.');const blob=await cloudGet();await load(await unseal(blob,pass))})));
  }
  if(logged)row.append(btn('نسخ أقدم',()=>act(async()=>{const d=await api('/backups');say(d.versions.length?'اختر نسخة:':'لا توجد نسخ.');const box=el('div','','row');for(const v of d.versions)box.append(btn(new Date(+v.id).toLocaleString('ar'),()=>act(async()=>{if(!pass)return say('افتح الخزنة أولاً.');await load(await unseal(await cloudGet(v.id),pass))})));F.append(box)})));
  F.append(row,el('small','النسخة الاحتياطية مشفرة على جهازك قبل رفعها. بيانات كل حساب معزولة عن الحسابات الأخرى.'));
@@ -228,7 +239,7 @@ function list(){
  }
  if(tab==='arc'){
   const r=el('div','','row');
-  r.append(btn('تصدير نسخة (غير مشفرة)',async()=>save('mudawana-backup.json',new Blob([JSON.stringify(JSON.parse(await dump()).filter(x=>x.type!=='proj'&&!x.proj))]))),
+  r.append(btn('تصدير نسخة (غير مشفرة)',async()=>confirm('الملف غير مشفر، ومن يحصل عليه يقرأ مذكراتك وصورك. متابعة؟')&&save('mudawana-backup.json',new Blob([JSON.stringify(JSON.parse(await dump()).filter(x=>x.type!=='proj'&&!x.proj))]))),
    picker('استيراد نسخة','.json',async([f])=>{try{await load(await f.text())}catch(e){say('ملف غير صالح.')}}));
   L.append(r);
  }
